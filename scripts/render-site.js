@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { avatarSources, webpVariant } from "./site-images.js";
 import { defaultTreeAdapter as tree, parseFragment, serialize, serializeOuter } from "parse5";
 
 const TEMPLATE = new URL("../docs/index.html", import.meta.url);
@@ -16,6 +17,8 @@ const NAV = [
 
 export async function renderSite({ outDir, items, stats, rendered, baseUrl }) {
     const template = await readFile(TEMPLATE, "utf8");
+    await Promise.all([32, 64, 96].map((width) =>
+        webpVariant(outDir, DEFAULT_COVER, `assets/site-images/logo-${width}.webp`, width)));
     const reports = items.filter(({ type }) => type === "report").sort((a, b) => b.issue - a.issue);
     const posts = items.filter(({ type }) => type === "post");
     const contributors = items.filter(({ type }) => type === "contributor");
@@ -214,8 +217,9 @@ function postCard(item, root, heading = "h3") {
 function contributorCard(item, root, heading = "h3") {
     const local = item.avatar?.startsWith("assets/");
     const avatar = local ? root + item.avatar : /^https:\/\//i.test(item.avatar || "") ? item.avatar : root + DEFAULT_COVER;
+    const { src, srcset } = avatarSources(avatar, 76);
     return `<a class="app-contributor" href="${root}${escapeHtml(item.href)}">
-        <img class="app-contributor__avatar" src="${escapeHtml(avatar)}" alt="" width="96" height="96" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+        <img class="app-contributor__avatar" src="${escapeHtml(src)}"${srcset ? ` srcset="${escapeHtml(srcset)}"` : ""} alt="" width="76" height="76" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
         <${heading} class="app-contributor__name">${escapeHtml(item.title)}</${heading}>
         ${item.excerpt ? `<p class="app-contributor__bio">${escapeHtml(item.excerpt)}</p>` : ""}
     </a>`;
@@ -230,7 +234,8 @@ function reportLayout(html) {
     for (const node of [...body.childNodes]) {
         if (/^h[23]$/.test(node.tagName)) break;
         if (node.tagName !== "p") continue;
-        const picture = node.childNodes.find((child) => child.tagName === "picture");
+        const picture = node.childNodes.find((child) => child.tagName === "picture" &&
+            child.attrs.some((attr) => attr.name === "class" && attr.value === "article-cover"));
         if (picture && !cover) {
             cover = serializeOuter(picture);
             tree.detachNode(picture);

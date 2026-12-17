@@ -1,4 +1,4 @@
-/* Site layout. assets/page.css supplies the legacy newsletter typography. */
+/* Site layout. Article typography lives in assets/page.css. */
 :root {
     --c-accent: #ffb11b;
     --c-accent-hover: #f3a312;
@@ -784,57 +784,6 @@ a:hover { color: var(--c-link-hover); }
     #nice :target { animation: none; outline: 2px solid var(--c-accent); }
 }
 
-.app-detail #nice { overflow-wrap: anywhere; }
-.app-detail #nice img {
-    max-width: 100%;
-    height: auto;
-}
-.app-detail #nice img.contributor-portrait {
-    width: min(150px, 100%);
-    display: block;
-    margin-inline: auto;
-    border-radius: 50%;
-}
-.app-detail #nice .article-table-scroll { overflow-x: auto; max-width: 100%; }
-.app-detail #nice .article-anchor { display: block; height: 0; }
-.app-detail #nice pre {
-    overflow: auto;
-    padding: 12px 14px;
-    border: 1px solid var(--c-border);
-    border-radius: var(--radius-sm);
-    background: var(--c-surface-2);
-    font-size: 13px;
-}
-.app-detail #nice pre code {
-    background: transparent;
-    color: var(--c-text);
-    font-family: ui-monospace, "SF Mono", Menlo, monospace;
-}
-.app-detail #nice table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 14px 0;
-    font-size: 14px;
-}
-.app-detail #nice table th,
-.app-detail #nice table td {
-    border: 1px solid var(--c-border);
-    padding: 6px 10px;
-}
-@media (prefers-color-scheme: dark) {
-    .app-detail #nice,
-    .app-detail #nice :is(p, li, ul, ol, strong, em, h1, h2 .content, h3 .content, h4 .content, h5 .content, h6 .content) {
-        color: var(--c-text);
-    }
-    .app-detail #nice blockquote { background: var(--c-surface-2); }
-    .app-detail #nice blockquote p { color: var(--c-text-muted); }
-    .app-detail #nice a { color: var(--c-link); }
-    .app-detail #nice :is(figcaption, .footnote-word, .footnote-ref, .footnote-num) { color: var(--c-text-muted); }
-    .app-detail #nice :is(p, li) code {
-        background: var(--c-surface-2);
-        color: var(--c-link);
-    }
-}
 .app-issue-nav {
     display: flex;
     justify-content: space-between;

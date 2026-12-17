@@ -1,13 +1,17 @@
 import { searchWords, tokenizeCJK } from "./vendor/tokenize.mjs";
+import { entryAnchor } from "./headings.mjs";
 
 const normalize = (value) => value.normalize("NFKC").toLowerCase();
 
 function* documents(pages) {
     for (const { entries, ...page } of pages) {
         yield page;
-        for (const { anchor, ...entry } of entries || []) {
+        for (const entry of entries || []) {
+            const anchor = entryAnchor(entry);
+            const { title, section, body, bodyOnly, original, sources } = entry;
             yield {
-                ...entry,
+                title, section, body, bodyOnly,
+                sources: original ? [{ title, href: original }] : sources,
                 type: "article",
                 issue: page.issue,
                 date: page.date,

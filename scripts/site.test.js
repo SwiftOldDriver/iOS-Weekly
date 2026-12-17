@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { parse } from "parse5";
+import { entryAnchor } from "../docs/headings.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const OUT = path.join(ROOT, "_site");
@@ -43,6 +44,10 @@ test("generated Pages routes, static assets, and anchors resolve under the proje
         assert.equal(new Set(ids).size, ids.length, `Duplicate IDs in ${relative}`);
         const article = nodes.find((node) => attr(node, "id") === "nice");
         if (article) for (const node of elements(article)) {
+            if (node.tagName === "img") {
+                assert.ok((attr(node, "width") && attr(node, "height")) || attr(node, "class") === "article-remote",
+                    `Unreserved image space in ${relative}`);
+            }
             assert.ok(!["script", "iframe", "object", "embed"].includes(node.tagName), `Unexpected ${node.tagName} in ${relative}`);
             assert.ok(!node.attrs.some(({ name, value }) => /^on/i.test(name) ||
                 (["href", "src"].includes(name) && /^javascript:/i.test(value))), `Unsafe article markup in ${relative}`);
@@ -57,10 +62,12 @@ test("generated Pages routes, static assets, and anchors resolve under the proje
             const { nodes, ids } = byPath.get(page.href + "index.html");
             const anchors = new Set();
             for (const entry of page.entries || []) {
-                assert.ok(entry.title && ids.has(entry.anchor), `${name} missing target ${page.href}#${entry.anchor}`);
-                assert.ok(!anchors.has(entry.anchor), "duplicate recommendation: " + entry.anchor);
-                anchors.add(entry.anchor);
-                if (name === "search-preview.json") assert.ok(!entry.body && !entry.sources);
+                const anchor = entryAnchor(entry);
+                assert.ok(entry.title && ids.has(anchor), `${name} missing target ${page.href}#${anchor}`);
+                assert.ok(!anchors.has(anchor), "duplicate recommendation: " + anchor);
+                anchors.add(anchor);
+                if (name === "search-preview.json") assert.ok(!entry.body && !entry.sources && !entry.original);
+                if (entry.original) assert.match(entry.original, /^https?:\/\//i);
                 for (const source of entry.sources || []) assert.match(source.href, /^https?:\/\//i);
             }
             for (const node of nodes.filter((node) => node.tagName === "h3" && attr(node, "id"))) {
@@ -136,7 +143,7 @@ test("the reading layout keeps articles, source links and nonstandard introducti
     const latest = await load("reports/385");
     const first = "section-swiftui-performance-find-redraws-in-xcode-instruments";
     assert.match(latest, /<details class="app-contribution">[\s\S]*?你也可以为这个项目出一份力/);
-    assert.match(latest, /class="app-detail__cover"[^>]*><picture>/);
+    assert.match(latest, /class="app-detail__cover"[^>]*><picture class="article-cover">/);
     assert.ok(latest.includes(`href="#${first}"`));
     assert.ok((await load("reports/17")).includes("加入周报的编辑的队伍"));
     const archive = await load("reports");
@@ -144,8 +151,29 @@ test("the reading layout keeps articles, source links and nonstandard introducti
     const home = await load("");
     const index = JSON.parse(await fsp.readFile(path.join(OUT, "data/search-preview.json"), "utf8"));
     const issue = index.find((page) => page.type === "report");
-    assert.ok(home.includes(`href="${issue.href}#${encodeURIComponent(issue.entries[0].anchor)}"`));
+    assert.ok(home.includes(`href="${issue.href}#${encodeURIComponent(entryAnchor(issue.entries[0]))}"`));
     const excerpts = [...(await load("posts")).matchAll(/class="app-card__excerpt">([^<]+)/g)];
     assert.ok(excerpts.length >= 4);
     for (const [, excerpt] of excerpts) assert.doesNotMatch(excerpt, /https?:\/\//);
+});
+
+test("the logo, cover thumbnail, QR code and avatars use display-sized variants", async () => {
+    const home = await fsp.readFile(path.join(OUT, "index.html"), "utf8");
+    const report = await fsp.readFile(path.join(OUT, "reports/385/index.html"), "utf8");
+    assert.match(home, /logo-64\.webp 2x, .*logo-96\.webp 3x/);
+    assert.match(report, /385\.png-320\.webp 320w/);
+    assert.match(report, /class="article-qr"><source type="image\/webp" srcset="[^"]+wechat-448\.webp"/);
+    for (const width of [32, 64, 96]) {
+        const file = await fsp.stat(path.join(OUT, "assets/site-images", `logo-${width}.webp`));
+        assert.ok(file.size > 0 && file.size < 8 * 1024);
+    }
+    const qr = await fsp.stat(path.join(OUT, "assets/site-images/wechat-448.webp"));
+    assert.ok(qr.size > 0 && qr.size < 32 * 1024);
+    const contributors = await fsp.readFile(path.join(OUT, "contributors/index.html"), "utf8");
+    for (const img of elements(parse(contributors))) {
+        if (img.tagName !== "img" || !attr(img, "src").startsWith("https://avatars.githubusercontent.com/")) continue;
+        assert.equal(new URL(attr(img, "src")).searchParams.get("s"), "76");
+        const widths = attr(img, "srcset").split(", ").map((option) => new URL(option.split(" ")[0]).searchParams.get("s"));
+        assert.deepEqual(widths, ["76", "152", "228"]);
+    }
 });

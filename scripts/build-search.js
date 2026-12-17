@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { headingId } from "../docs/headings.mjs";
 
 export async function buildSearch({ outDir, items }) {
     const dataDir = path.join(outDir, "data");
@@ -14,10 +15,12 @@ export async function buildSearch({ outDir, items }) {
             if (sections?.length) {
                 page.entries = [];
                 function append({ id, heading, body, sources }, section, bodyOnly) {
-                    const entry = { anchor: id, title: heading, section };
+                    const entry = { title: heading, section };
+                    if (id !== headingId(heading)) entry.anchor = id;
                     if (full) {
                         if (body) entry.body = body;
-                        if (sources?.length) entry.sources = sources;
+                        if (sources?.length === 1 && sources[0].title === heading) entry.original = sources[0].href;
+                        else if (sources?.length) entry.sources = sources;
                         if (bodyOnly) entry.bodyOnly = true;
                     }
                     page.entries.push(entry);

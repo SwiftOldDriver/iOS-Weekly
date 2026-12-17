@@ -144,6 +144,18 @@ class WeeklyBrowserTests(unittest.TestCase):
         self.assertEqual(page.locator("#app-search-results li").count(), 30)
         self.assertTrue(page.locator("#app-search-next").is_visible())
 
+    def test_responsive_images(self):
+        page = self.open_page("reports/385/", device_scale_factor=3)
+        self.assertTrue(page.locator(".app-brand img").evaluate("img => img.currentSrc.endsWith('logo-96.webp')"))
+        self.assertTrue(page.locator(".app-detail__cover img").evaluate(
+            "img => img.currentSrc.endsWith('385.png-320.webp')"))
+        qr = page.locator(".article-qr img")
+        qr.scroll_into_view_if_needed()
+        page.wait_for_function("document.querySelector('.article-qr img').naturalWidth > 0")
+        qr.evaluate("img => img.decode()")
+        self.assertLessEqual(qr.bounding_box()["width"], 224)
+        self.assertTrue(qr.evaluate("img => img.currentSrc.endsWith('wechat-448.webp')"))
+
 
 if __name__ == "__main__":
     unittest.main()
