@@ -130,3 +130,22 @@ test("published reports have static, canonical detail pages and old links map to
     assert.match(homepage, new RegExp(`href="(?:\\./)?reports/${Math.max(...issues)}/"`));
     assert.doesNotMatch(homepage, /(?:rel="preload"[^>]*(?:index|search).*\.json|载入中…)/);
 });
+
+test("the reading layout keeps articles, source links and nonstandard introductions accessible", async () => {
+    const load = (file) => fsp.readFile(path.join(OUT, file, "index.html"), "utf8");
+    const latest = await load("reports/385");
+    const first = "section-swiftui-performance-find-redraws-in-xcode-instruments";
+    assert.match(latest, /<details class="app-contribution">[\s\S]*?你也可以为这个项目出一份力/);
+    assert.match(latest, /class="app-detail__cover"[^>]*><picture>/);
+    assert.ok(latest.includes(`href="#${first}"`));
+    assert.ok((await load("reports/17")).includes("加入周报的编辑的队伍"));
+    const archive = await load("reports");
+    assert.match(archive, /id="issue-385" href="\.\.\/reports\/385\/"/);
+    const home = await load("");
+    const index = JSON.parse(await fsp.readFile(path.join(OUT, "data/search-preview.json"), "utf8"));
+    const issue = index.find((page) => page.type === "report");
+    assert.ok(home.includes(`href="${issue.href}#${encodeURIComponent(issue.entries[0].anchor)}"`));
+    const excerpts = [...(await load("posts")).matchAll(/class="app-card__excerpt">([^<]+)/g)];
+    assert.ok(excerpts.length >= 4);
+    for (const [, excerpt] of excerpts) assert.doesNotMatch(excerpt, /https?:\/\//);
+});

@@ -17,6 +17,12 @@ const POST_TITLES = {
     "老司机技术周报.md": "关于老司机技术周报",
     "老司机技术周报精品.md": "老司机技术周报精品内容汇总",
 };
+const POST_SUMMARIES = {
+    "Swift5 更新笔记.md": "从应用瘦身到标准库变化，周报编辑团队翻译了 Swift 5 的官方发布说明，并整理了升级时需要留意的兼容性问题。",
+    "老司机技术周报.md": "认识周报背后的编辑团队，回顾杭州和上海的线下沙龙、WWDC 内参活动与社区历程。",
+    "老司机技术周报精品.md": "按年份和活动整理 WWDC 内参、技术沙龙与专题分享，方便回看演讲和相关文章。",
+    "让面试官来告诉你，哪类 iOS 开发更容易被青睐？.md": "从简历筛选到技术面试，一线面试官分享他们关注的项目经历、技术深度和沟通方式。",
+};
 
 main().catch((err) => {
     console.error(err);
@@ -142,6 +148,7 @@ async function collectPosts() {
             href: `posts/${encodeURIComponent(slug)}/`,
             type: "post",
             title: POST_TITLES[file] || plainInline(heading) || stem,
+            excerpt: POST_SUMMARIES[file],
             // These posts do not provide reliable publication dates in their source.
             date: "",
             path: path.posix.join("Posts", file),

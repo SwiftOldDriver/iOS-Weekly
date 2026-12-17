@@ -20,7 +20,7 @@ const dropContents = new Set(['embed', 'iframe', 'object', 'script', 'style', 't
 const imageInfo = new Map();
 const coverVariants = new Map();
 const coverWidths = [768, 1440];
-const coverSizes = '(max-width: 840px) calc(100vw - 64px), 760px';
+const coverSizes = '(max-width: 700px) 96px, 240px';
 
 export async function renderMarkdown({ item, markdown, outDir, canonicalHrefs = new Map() }) {
     const tokens = markdownParser.lexer(markdown);

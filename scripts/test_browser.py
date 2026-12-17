@@ -84,6 +84,58 @@ class WeeklyBrowserTests(unittest.TestCase):
         self.assertEqual(rows.count(), 60)
         self.assertAlmostEqual(page.evaluate("scrollY"), before, delta=2)
 
+    def test_archive_and_issue_navigation(self):
+        page = self.open_page("reports/")
+        page.locator('[href="#year-2020"]').click()
+        issue = page.locator("#issue-118")
+        issue.evaluate("el => el.scrollIntoView({block: 'center'})")
+        before = page.evaluate("scrollY")
+        issue.click()
+        page.wait_for_url("**/reports/118/")
+        page.go_back()
+        page.wait_for_function("y => Math.abs(scrollY - y) < 3", arg=before)
+        page.locator(".app-brand").click()
+        page.goto(self.base + "reports/385/")
+        page.locator(".app-detail__back").click()
+        page.wait_for_url("**/reports/#issue-385")
+        page.wait_for_function("document.querySelector('#issue-385').getBoundingClientRect().top < innerHeight")
+        self.assertEqual(page.locator(".app-year-nav [aria-current]").inner_text(), "2026")
+        number = page.locator("#app-issue-number")
+        number.fill("999999")
+        number.press("Enter")
+        self.assertFalse(number.evaluate("el => el.validity.valid"))
+        number.fill("17")
+        number.press("Enter")
+        page.wait_for_url("**/reports/17/")
+        page.locator(".app-detail__back").click()
+        page.wait_for_selector("#issue-17:target")
+        self.assertTrue(page.locator("#year-2018").evaluate("el => el.open"))
+
+    def test_static_reading_and_toc(self):
+        page = self.open_page(java_script_enabled=False)
+        page.locator(".app-hero__issue .app-topics a").first.click()
+        page.wait_for_selector("#nice h3:target")
+        page.goto(self.base + "reports/385/")
+        self.assertLess(page.locator("#nice h3").first.bounding_box()["y"], 500)
+        page.locator(".app-toc summary").click()
+        page.locator(".app-toc a", has_text="OCRTool").click()
+        self.assertIn("OCRTool", page.locator("h3:target").inner_text())
+        page.locator(".app-contribution summary").click()
+        self.assertTrue(page.locator(".app-contribution a").first.is_visible())
+
+    def test_widths_and_long_query(self):
+        page = self.open_page()
+        for path in ["", "reports/", "reports/385/", "posts/", "contributors/", "search/?q=" + "A" * 120]:
+            page.goto(self.base + path)
+            if path.startswith("search/"):
+                page.locator("#app-search-results-status", has_text="AAAA").wait_for()
+            for theme in ["light", "dark"]:
+                page.emulate_media(color_scheme=theme)
+                for width in [320, 375, 390, 640, 641, 667, 700, 701, 768, 1024, 1440]:
+                    page.set_viewport_size({"width": width, "height": 844})
+                    self.assertEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0,
+                                     (path, theme, width))
+
     def test_search_fallback(self):
         page = self.open_page()
         page.context.route("**/data/search-corpus.json", lambda route: route.abort())
