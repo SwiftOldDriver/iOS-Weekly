@@ -51,6 +51,23 @@ test("generated Pages routes, static assets, and anchors resolve under the proje
     }
 
     const errors = [];
+    for (const name of ["search-preview.json", "search-corpus.json"]) {
+        const index = JSON.parse(await fsp.readFile(path.join(OUT, "data", name), "utf8"));
+        for (const page of index.filter((entry) => entry.type === "report")) {
+            const { nodes, ids } = byPath.get(page.href + "index.html");
+            const anchors = new Set();
+            for (const entry of page.entries || []) {
+                assert.ok(entry.title && ids.has(entry.anchor), `${name} missing target ${page.href}#${entry.anchor}`);
+                assert.ok(!anchors.has(entry.anchor), "duplicate recommendation: " + entry.anchor);
+                anchors.add(entry.anchor);
+                if (name === "search-preview.json") assert.ok(!entry.body && !entry.sources);
+                for (const source of entry.sources || []) assert.match(source.href, /^https?:\/\//i);
+            }
+            for (const node of nodes.filter((node) => node.tagName === "h3" && attr(node, "id"))) {
+                assert.ok(anchors.has(attr(node, "id")), `${page.href} missing title ${attr(node, "id")}`);
+            }
+        }
+    }
     for (const [relative, { nodes }] of byPath) {
         const current = new URL(publicPath(path.join(OUT, relative)), BASE);
         for (const node of nodes) {

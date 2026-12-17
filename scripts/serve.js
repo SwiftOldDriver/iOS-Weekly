@@ -28,7 +28,7 @@ await fsp.access(path.join(SITE_DIR, "index.html")).catch(() => {
     throw new Error("Run npm run build --prefix scripts before starting the preview.");
 });
 
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
     try {
         const url = new URL(req.url, "http://localhost");
         const pathname = decodeURIComponent(url.pathname);
@@ -56,7 +56,7 @@ http.createServer(async (req, res) => {
     } catch {
         res.writeHead(400, { "content-type": "text/plain; charset=utf-8" }).end("Bad request");
     }
-}).listen(PORT, "127.0.0.1", () => console.log(`[serve] http://localhost:${PORT}${PREFIX}`));
+}).listen(PORT, "127.0.0.1", () => console.log(`[serve] http://127.0.0.1:${server.address().port}${PREFIX}`));
 
 function notFound(res) {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("Not found");

@@ -73,3 +73,40 @@ test('report covers serve smaller WebP variants and reserve space before loading
         assert.ok(variant.size > 0 && variant.size < 32 * 1024);
     }
 });
+
+test('recommendations use sanitized sources, including duplicates, lists and series', async () => {
+    const { sections, html } = await renderMarkdown({
+        item: { path: 'Reports/2026/Test.md', type: 'report', href: 'reports/1/' },
+        markdown: `## 工具
+
+### 🐢 [Same](https://one.test/) 和 [Two](https://two.test/)
+
+[@Alice](https://github.com/alice)：第一个介绍。
+
+### Same 和 Two
+
+[@Bob](https://github.com/bob)：第二个介绍。
+
+### 系列
+
+[第一篇](https://one.test/1)｜[第二篇](https://two.test/2)
+
+[@Tom](https://github.com/tom)：系列小结。
+
+- [甲](https://one.test/a)
+- [乙](https://one.test/b)
+
+### [Bad](javascript:alert)
+
+[@Joe](https://github.com/joe)：正文。
+`,
+    });
+    assert.deepEqual(sections[0].sources.map((s) => s.href), ['https://one.test/', 'https://two.test/']);
+    assert.equal(sections[0].section, '工具');
+    assert.equal(sections[1].id, sections[0].id + '-1');
+    assert.deepEqual(sections[1].sources, []);
+    assert.doesNotMatch(sections[0].body, /第二个介绍/);
+    assert.deepEqual(sections[2].children.map((s) => s.heading), ['第一篇', '第二篇', '甲', '乙']);
+    for (const entry of sections[2].children) assert.ok(html.includes(`id="${entry.id}"`));
+    assert.deepEqual(sections[3].sources, []);
+});

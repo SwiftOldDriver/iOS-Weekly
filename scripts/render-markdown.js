@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Marked } from 'marked';
 import { defaultTreeAdapter as tree, parseFragment, serialize } from 'parse5';
+import { reportSections } from './report-sections.js';
 
 const markdownParser = new Marked({ gfm: true });
 const run = promisify(execFile);
@@ -61,7 +62,8 @@ export async function renderMarkdown({ item, markdown, outDir, canonicalHrefs = 
     collectHeadings(input);
     const context = { item, outDir, canonicalHrefs, aliases, headings, usedIds, cover: null };
     for (const child of input.childNodes) await appendSafeNode(output, child, context);
-    return { html: serialize(output), toc, cover: context.cover };
+    const recommendations = item.type === 'report' ? reportSections(output) : {};
+    return { html: serialize(output), toc, cover: context.cover, ...recommendations };
 }
 
 async function appendSafeNode(parent, node, context) {

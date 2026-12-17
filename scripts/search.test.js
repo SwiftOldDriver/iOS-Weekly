@@ -36,3 +36,38 @@ test("the generated corpus returns all results and matches inline code", async (
     const result = full(identifier).results.find(({ type }) => type === "post");
     assert.ok(result?.snippet.includes(identifier), "show the inline-code match in its real context");
 });
+
+test("each recommendation is searchable separately and precedes body matches", async () => {
+    const load = async (kind) => JSON.parse(await readFile(new URL(`../_site/data/search-${kind}.json`, import.meta.url)));
+    const preview = buildPreviewSearch(await load("preview"));
+    const full = buildFullSearch(await load("corpus"), MiniSearch);
+    const titles = preview("SwiftUI").results;
+    const current = titles.filter((result) => result.issue === 385);
+    assert.equal(current.length, 2);
+    assert.notEqual(current[0].href, current[1].href);
+    assert.ok(current.every((result) => result.title.includes("SwiftUI")));
+    assert.deepEqual(full("SwiftUI").results.slice(0, titles.length).map((r) => r.id), titles.map((r) => r.id));
+    assert.ok(preview("SwiftUI 性能").results.every((r) => /swiftui/i.test(r.title) && r.title.includes("性能")));
+    assert.equal(full("SwiftUI OCRTool").results.some((r) => r.issue === 385), false);
+    const ocr = full("OCRTool").results.find((result) => result.issue === 385);
+    assert.equal(ocr.href, "reports/385/#section-on-device-text-recognition-with-ocrtool-in-ios-27");
+    assert.equal(ocr.sources[0].href, "https://appcoda.com/ocrtool");
+    assert.match(ocr.snippet, /照片文字/);
+    assert.doesNotMatch(ocr.snippet, /Long-Running Agents|Stop paying tokens/);
+    assert.ok(preview("Codability").results.some((r) => r.issue === 377 && r.title === "Codability"));
+    assert.ok(preview("SwiftUI 多设备兼容").results.some((r) => r.issue === 72));
+    assert.equal(preview("zhangferry").results[0].type, "contributor");
+    assert.ok(preview("Swift 5 Release Notes").results.some((r) => r.type === "post"));
+});
+
+test("every published issue can be found directly, including short and padded numbers", async () => {
+    const pages = JSON.parse(await readFile(new URL("../_site/data/search-preview.json", import.meta.url)));
+    const preview = buildPreviewSearch(pages);
+    for (const { issue, href } of pages.filter((page) => page.type === "report")) {
+        for (const q of [String(issue), "#" + issue, "第" + issue + "期", "第 " + issue + " 期"]) {
+            assert.equal(preview(q, 1).results[0]?.href, href, q);
+        }
+    }
+    assert.equal(preview("#017").results[0].href, "reports/17/");
+    assert.equal(preview("#9999999").total, 0);
+});

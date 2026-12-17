@@ -260,9 +260,10 @@ function issueNavigation({ older, newer }, root) {
 
 function searchPage() {
     return `<section class="app-section app-search-page">
-        <h1 class="app-page-title">搜索周报</h1>
+        <h1 class="app-page-title">搜索结果</h1>
         <p id="app-search-results-status" class="app-page-description" role="status">在上方输入关键词，搜索周报正文、文章或贡献者。</p>
         <ol id="app-search-results" class="app-search-page__results"></ol>
+        <button id="app-search-next" class="app-btn" type="button" hidden>加载更多</button>
         <noscript><p>全文搜索需要 JavaScript。你也可以<a href="../reports/">浏览往期周报</a>。</p></noscript>
     </section>`;
 }
