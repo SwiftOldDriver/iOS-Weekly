@@ -1,13 +1,13 @@
-import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { Marked } from 'marked';
 import { defaultTreeAdapter as tree, parseFragment, serialize } from 'parse5';
+import { headingSlug, headingId } from '../docs/headings.mjs';
+import { avatarSources, webpVariant } from './site-images.js';
+import { reportSections } from './report-sections.js';
 
 const markdownParser = new Marked({ gfm: true });
-const run = promisify(execFile);
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const repoUrl = 'https://repo.invalid/project/';
 const githubRepo = 'https://github.com/SwiftOldDriver/iOS-Weekly/blob/master/';
@@ -17,9 +17,8 @@ const allowedTags = new Set((
 ).split(' '));
 const dropContents = new Set(['embed', 'iframe', 'object', 'script', 'style', 'template']);
 const imageInfo = new Map();
-const coverVariants = new Map();
-const coverWidths = [768, 1440];
-const coverSizes = '(max-width: 840px) calc(100vw - 64px), 760px';
+const coverWidths = [320, 768, 1440];
+const coverSizes = '(max-width: 700px) 106px, 240px';
 
 export async function renderMarkdown({ item, markdown, outDir, canonicalHrefs = new Map() }) {
     const tokens = markdownParser.lexer(markdown);
@@ -43,9 +42,9 @@ export async function renderMarkdown({ item, markdown, outDir, canonicalHrefs = 
         if ((node.namespaceURI && node.namespaceURI !== htmlNamespace) || dropContents.has(node.tagName)) return;
         if (/^h[1-6]$/.test(node.tagName)) {
             const label = textContent(node).replace(/\s+/g, ' ').trim();
-            const slug = headingSlug(label) || 'section';
-            let id = `section-${slug}`;
-            for (let n = 1; usedIds.has(id); n++) id = `section-${slug}-${n}`;
+            const base = headingId(label);
+            let id = base;
+            for (let n = 1; usedIds.has(id); n++) id = `${base}-${n}`;
             usedIds.add(id);
             const level = Math.max(2, Number(node.tagName.slice(1)));
             // Old Markdown links used GitHub-style IDs with a leading hyphen after emoji.
@@ -61,7 +60,8 @@ export async function renderMarkdown({ item, markdown, outDir, canonicalHrefs = 
     collectHeadings(input);
     const context = { item, outDir, canonicalHrefs, aliases, headings, usedIds, cover: null };
     for (const child of input.childNodes) await appendSafeNode(output, child, context);
-    return { html: serialize(output), toc, cover: context.cover };
+    const recommendations = item.type === 'report' ? reportSections(output) : {};
+    return { html: serialize(output), toc, cover: context.cover, ...recommendations };
 }
 
 async function appendSafeNode(parent, node, context) {
@@ -203,17 +203,25 @@ async function appendImage(parent, attrs, context) {
     }
     if (context.item.type === 'contributor') {
         safe.class = 'contributor-portrait';
-        if (safe.width && !safe.height) safe.height = safe.width;
+        safe.width = safe.height = '150';
+        Object.assign(safe, avatarSources(href, 150));
+    } else if (!size && (!safe.width || !safe.height)) {
+        safe.class = 'article-remote';
     }
 
-    if (context.item.type === 'report' && !context.cover && size
+    if (repoPath === 'assets/qrcode_for_wechat.jpg') {
+        const variant = await webpVariant(context.outDir, repoPath, 'assets/site-images/wechat-448.webp', 448);
+        const picture = addElement(parent, 'picture', { class: 'article-qr' });
+        addElement(picture, 'source', { type: 'image/webp', srcset: relativeHref(context.item.href, variant) });
+        addElement(picture, 'img', { ...safe, fetchpriority: 'low' });
+    } else if (context.item.type === 'report' && !context.cover && size
         && (repoPath === 'assets/ios-weekly.png' || repoPath.startsWith('assets/weekly-header/'))) {
         const variants = await getCoverVariants(repoPath, size.width, context.outDir);
         context.cover = { href: encodePath(repoPath), ...size };
         safe.alt = alt === 'ios-weekly' ? '' : alt;
         safe.loading = 'eager';
         safe.fetchpriority = 'high';
-        const picture = addElement(parent, 'picture', {});
+        const picture = addElement(parent, 'picture', { class: 'article-cover' });
         addElement(picture, 'source', {
             type: 'image/webp', sizes: coverSizes,
             srcset: variants.map(({ asset, width }) => `${relativeHref(context.item.href, asset)} ${width}w`).join(', '),
@@ -252,26 +260,12 @@ function readImageSize(buffer) {
 }
 
 function getCoverVariants(repoPath, sourceWidth, outDir) {
-    const key = path.join(outDir, repoPath);
-    if (!coverVariants.has(key)) {
-        coverVariants.set(key, (async () => {
-            const directory = 'assets/weekly-cover-webp';
-            await fs.mkdir(path.join(outDir, directory), { recursive: true });
-            const widths = [...new Set(coverWidths.map((width) => Math.min(width, sourceWidth)))];
-            return Promise.all(widths.map(async (width) => {
-                const asset = `${directory}/${path.basename(repoPath)}-${width}.webp`;
-                try {
-                    await run('cwebp', ['-quiet', '-q', '85', '-m', '3', '-resize', String(width), '0',
-                        path.join(repoRoot, repoPath), '-o', path.join(outDir, asset)]);
-                } catch (error) {
-                    if (error.code === 'ENOENT') throw new Error('cwebp is required to build weekly covers. Install the webp package.');
-                    throw error;
-                }
-                return { asset: encodePath(asset), width };
-            }));
-        })());
-    }
-    return coverVariants.get(key);
+    const widths = [...new Set(coverWidths.map((width) => Math.min(width, sourceWidth)))];
+    return Promise.all(widths.map(async (width) => {
+        const asset = `assets/weekly-cover-webp/${path.basename(repoPath)}-${width}.webp`;
+        await webpVariant(outDir, repoPath, asset, width);
+        return { asset: encodePath(asset), width };
+    }));
 }
 
 function addElement(parent, tag, attrs) {
@@ -284,10 +278,6 @@ function textContent(node) {
     if (tree.isTextNode(node)) return node.value;
     if (dropContents.has(node.tagName)) return '';
     return (node.childNodes || []).map(textContent).join('');
-}
-
-function headingSlug(text) {
-    return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, '-').replace(/^-|-$/g, '');
 }
 
 function relativeHref(from, to) {

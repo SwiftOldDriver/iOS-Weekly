@@ -8,7 +8,7 @@
     <meta name="description" content="{{DESCRIPTION}}" />
     <title>{{TITLE}}</title>
     {{PAGE_META}}
-    <link rel="icon" href="{{ROOT}}assets/ios-weekly-avatar-new.png" />
+    <link rel="icon" type="image/webp" sizes="32x32" href="{{ROOT}}assets/site-images/logo-32.webp" />
     <link rel="alternate" type="application/atom+xml" title="老司机 iOS 周报" href="https://github.com/SwiftOldDriver/iOS-Weekly/releases.atom" />
     {{ARTICLE_CSS}}
     <link rel="stylesheet" href="{{ROOT}}site.css" />
@@ -18,7 +18,8 @@
     <header class="app-header">
         <div class="app-header__inner">
             <a class="app-brand" href="{{ROOT}}" aria-label="老司机 iOS 周报首页">
-                <img src="{{ROOT}}assets/ios-weekly-avatar-new.png" alt="" width="32" height="32" />
+                <img src="{{ROOT}}assets/site-images/logo-32.webp" alt="" width="32" height="32"
+                    srcset="{{ROOT}}assets/site-images/logo-64.webp 2x, {{ROOT}}assets/site-images/logo-96.webp 3x" />
                 <span class="app-brand__name">老司机 iOS 周报</span>
             </a>
             <nav class="app-nav" aria-label="主导航">

@@ -5,6 +5,8 @@ if (page === "home") {
     openLegacyLink();
 } else if (page === "archive") {
     installArchiveNavigation();
+} else if (page === "detail") {
+    installReadingNavigation();
 }
 
 async function openLegacyLink() {
@@ -53,67 +55,99 @@ async function openLegacyLink() {
 function installArchiveNavigation() {
     const archive = document.getElementById("app-archive");
     if (!archive) return;
-
     const groups = [...archive.querySelectorAll(".app-year")];
-    const url = new URL(location.href);
-    const storageKey = "weekly-archive:" + url.pathname;
-    const resume = url.searchParams.has("resume");
-    const hashYear = () => groups.find(({ id }) => "#" + id === location.hash);
-    const ownState = history.state?.weeklyArchive;
-    const saved = resume && getSavedArchive();
-    const requestedYear = hashYear();
-    const restored = ownState || (saved && (!requestedYear || saved.open.includes(requestedYear.id)) ? saved : null);
+    const links = [...archive.querySelectorAll(".app-year-nav a")];
+    const jump = archive.querySelector(".app-issue-jump");
+    const number = jump.querySelector("input");
+    jump.hidden = false;
+    number.addEventListener("input", () => number.setCustomValidity(""));
+    jump.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const value = number.value.normalize("NFKC").trim();
+        const row = /^\d+$/.test(value) && document.getElementById("issue-" + Number(value));
+        if (row) {
+            location.assign(row.href);
+        } else {
+            number.setCustomValidity("请输入已发布的周报期号。");
+            number.reportValidity();
+        }
+    });
 
-    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-    if (restored) {
-        const open = new Set(restored.open);
-        groups.forEach((group) => { group.open = open.has(group.id); });
+    let active;
+    function markYear() {
+        const group = groups.find((group) => group.open && group.getBoundingClientRect().bottom > 100)
+            || groups.findLast((group) => group.open);
+        if (active === group) return;
+        active = group;
+        for (const link of links) {
+            if (group && link.hash === "#" + group.id) link.setAttribute("aria-current", "location");
+            else link.removeAttribute("aria-current");
+        }
     }
 
-    function revealYear() {
-        const group = hashYear();
+    function revealTarget() {
+        const target = document.getElementById(location.hash.slice(1));
+        const group = target?.closest(".app-year");
         if (!group) return;
         group.open = true;
-        requestAnimationFrame(() => group.scrollIntoView({ block: "start" }));
+        requestAnimationFrame(() => {
+            target.scrollIntoView({ block: target === group ? "start" : "center" });
+            markYear();
+        });
     }
 
-    if (restored) {
-        requestAnimationFrame(() => window.scrollTo(0, restored.scrollY));
-    } else {
-        revealYear();
-    }
-    if (resume) {
-        url.searchParams.delete("resume");
-        history.replaceState(history.state, "", url.href);
-    }
-
-    window.addEventListener("hashchange", revealYear);
-    window.addEventListener("pagehide", rememberArchive);
-    window.addEventListener("pageshow", (event) => {
+    // Browser back belongs to this history entry. A link from an issue
+    // targets its own row and must never inherit an unrelated tab position.
+    history.scrollRestoration = "manual";
+    function restore() {
         const state = history.state?.weeklyArchive;
-        if (event.persisted && state) requestAnimationFrame(() => window.scrollTo(0, state.scrollY));
-    });
-    archive.querySelector(".app-year-nav")?.addEventListener("click", (event) => {
-        const link = event.target.closest("a");
-        if (link?.hash === location.hash) revealYear();
-    });
-
-    function getSavedArchive() {
-        try {
-            const state = JSON.parse(sessionStorage.getItem(storageKey));
-            return Array.isArray(state?.open) && Number.isFinite(state.scrollY) ? state : null;
-        } catch {
-            return null;
+        if (state) {
+            for (const group of groups) group.open = state.open.includes(group.id);
+            window.scrollTo(0, state.scrollY);
+        } else {
+            revealTarget();
         }
+        markYear();
     }
+    restore();
+    window.addEventListener("pagehide", () => {
+        const weeklyArchive = { open: groups.filter(({ open }) => open).map(({ id }) => id), scrollY };
+        history.replaceState({ ...history.state, weeklyArchive }, "");
+    });
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) restore();
+    });
+    window.addEventListener("hashchange", revealTarget);
+    window.addEventListener("scroll", markYear, { passive: true });
+    for (const group of groups) group.addEventListener("toggle", markYear);
+    for (const link of links) link.addEventListener("click", () => {
+        if (link.hash === location.hash) revealTarget();
+    });
+}
 
-    function rememberArchive() {
-        const state = { open: groups.filter(({ open }) => open).map(({ id }) => id), scrollY: window.scrollY };
-        history.replaceState({ ...history.state, weeklyArchive: state }, "");
-        try {
-            sessionStorage.setItem(storageKey, JSON.stringify(state));
-        } catch {
-            // Browser history can still restore this archive entry without session storage.
+function installReadingNavigation() {
+    const nav = document.querySelector(".app-reading-nav");
+    const toc = document.getElementById("app-toc");
+    if (!nav || !toc) return;
+    nav.querySelector('[href="#app-toc"]').addEventListener("click", () => {
+        toc.open = true;
+        toc.querySelector("summary").focus({ preventScroll: true });
+    });
+    let previous = scrollY;
+    let hide;
+    window.addEventListener("scroll", () => {
+        const distance = scrollY - previous;
+        if (Math.abs(distance) < 6) return;
+        // Avoid permanently covering a line of text in a narrow viewport.
+        const narrow = innerWidth < 1180;
+        const floating = scrollY > innerHeight && (!narrow || distance < 0);
+        nav.classList.toggle("is-floating", floating);
+        clearTimeout(hide);
+        if (floating && narrow) {
+            hide = setTimeout(() => {
+                if (!nav.matches(":focus-within, :hover")) nav.classList.remove("is-floating");
+            }, 3000);
         }
-    }
+        previous = scrollY;
+    }, { passive: true });
 }

@@ -1,80 +1,93 @@
 import { searchWords, tokenizeCJK } from "./vendor/tokenize.mjs";
+import { entryAnchor } from "./headings.mjs";
 
-const LATIN_WORD = /^[a-z0-9_]+$/;
+const normalize = (value) => value.normalize("NFKC").toLowerCase();
 
-export async function buildFullSearch(items, MiniSearch) {
-    const index = new MiniSearch({
-        fields: ["title", "headings", "body"],
-        tokenize: tokenizeCJK,
-        searchOptions: {
-            prefix: (term) => term.length > 1 && (LATIN_WORD.test(term) || term === "c++" || term === "c#"),
-            fuzzy: (term) => term.length >= 5 && LATIN_WORD.test(term) ? 0.15 : false,
-            boost: { title: 3, headings: 2 },
-            combineWith: "AND",
-        },
-    });
-    // Yield inside the Worker so newer queries can replace queued searches
-    // while the first request is preparing the index.
-    await index.addAllAsync(items, { chunkSize: 24 });
-    const byId = new Map(items.map((item) => [item.id, item]));
+function* documents(pages) {
+    for (const { entries, ...page } of pages) {
+        yield page;
+        for (const entry of entries || []) {
+            const anchor = entryAnchor(entry);
+            const { title, section, body, bodyOnly, original, sources } = entry;
+            yield {
+                title, section, body, bodyOnly,
+                sources: original ? [{ title, href: original }] : sources,
+                type: "article",
+                issue: page.issue,
+                date: page.date,
+                id: page.id + "#" + anchor,
+                href: page.href + "#" + encodeURIComponent(anchor),
+            };
+        }
+    }
+}
+
+export function buildPreviewSearch(pages) {
+    return buildSearch(pages);
+}
+
+export function buildFullSearch(pages, MiniSearch) {
+    return buildSearch(pages, { full: true, MiniSearch });
+}
+
+// Both stages rank the same titles. A linear scan of a few thousand short
+// recommendations avoids rebuilding a large CJK inverted index per navigation.
+function buildSearch(pages, { full = false, MiniSearch } = {}) {
+    const docs = Array.from(documents(pages), (item) => ({
+        item, title: normalize(item.title), body: full ? normalize(item.body || "") : "",
+    }));
 
     return (query, limit) => {
-        const matches = index.search(query);
+        const normalized = normalize(query.trim());
+        const words = [...new Set(searchWords(normalized))];
+        if (!words.length) return { total: 0, results: [] };
+        const issue = normalized.match(/^(?:第\s*(\d+)\s*期|#\s*(\d+)|(\d+))$/);
+        const number = issue && Number(issue[1] || issue[2] || issue[3]);
+        const matches = [];
+        for (const { item, title, body } of docs) {
+            if (item.type === "report" && item.issue === number) {
+                matches.push({ item, score: 5 });
+                continue;
+            }
+            if (issue && !issue[3]) continue;
+            if (item.type === "report" && item.issue && !body) continue;
+            if (!item.bodyOnly && words.every((word) => title.includes(word))) {
+                const score = title === normalized ? 4 : title.includes(normalized) ? 3 : 2;
+                matches.push({ item, score });
+            } else if (body && words.every((word) => title.includes(word) || body.includes(word))) {
+                matches.push({ item, score: 1 });
+            }
+        }
+        // Only suggest similar spellings when no literal matches exist.
+        if (!matches.length && MiniSearch && words.some((word) => /^[a-z_]{5,}$/.test(word))) {
+            const index = new MiniSearch({ fields: ["title"], tokenize: tokenizeCJK });
+            const titles = docs.map(({ item }) => item).filter((item) => item.type !== "report" && !item.bodyOnly);
+            index.addAll(titles);
+            const byId = new Map(titles.map((item) => [item.id, item]));
+            for (const match of index.search(query, { fuzzy: 0.15, combineWith: "AND" })) {
+                matches.push({ item: byId.get(match.id), score: match.score, terms: match.terms });
+            }
+        }
+        matches.sort((a, b) => b.score - a.score || (b.item.date || "").localeCompare(a.item.date || ""));
+        const pattern = highlightPattern(query);
         return {
             total: matches.length,
-            results: matches.slice(0, limit).map((match) => {
-                return searchResult(byId.get(match.id), query, match.terms);
+            results: matches.slice(0, limit).map(({ item, terms, score }) => {
+                const titleHit = score > 1;
+                const { body, ...result } = item;
+                if (terms) result.matchedTerms = terms;
+                if (full && body) result.snippet = snippet(body, titleHit ? null : pattern);
+                return result;
             }),
         };
     };
 }
 
-export function buildPreviewSearch(items) {
-    const documents = items.map((item) => ({
-        item,
-        title: item.title.normalize("NFKC").toLowerCase(),
-        headings: item.headings.normalize("NFKC").toLowerCase(),
-    }));
-
-    return (query, limit) => {
-        const words = [...new Set(searchWords(query))];
-        if (!words.length) return { total: 0, results: [] };
-        const matches = [];
-        for (const { item, title, headings } of documents) {
-            let score = 0;
-            for (const word of words) {
-                if (title.includes(word)) score += 3;
-                else if (headings.includes(word)) score += 1;
-                else {
-                    score = 0;
-                    break;
-                }
-            }
-            if (score) matches.push({ item, score });
-        }
-        matches.sort((a, b) => b.score - a.score || (b.item.date || "").localeCompare(a.item.date || ""));
-        return {
-            total: matches.length,
-            results: matches.slice(0, limit).map(({ item }) => searchResult(item, query)),
-        };
-    };
-}
-
-function searchResult(item, query, matchedTerms = []) {
-    const { id, title, type, date, href, headings, body } = item;
-    const match = highlightPattern(query, matchedTerms);
-    for (const source of [headings, body]) {
-        if (!source || !match) continue;
-        const hit = source.match(match);
-        if (hit) {
-            const start = Math.max(0, hit.index - 28);
-            const end = Math.min(source.length, hit.index + hit[0].length + 92);
-            const snippet = `${start ? "…" : ""}${source.slice(start, end).trim()}${end < source.length ? "…" : ""}`;
-            return { id, title, type, date, href, snippet, matchedTerms };
-        }
-    }
-    const snippet = headings.split("\n")[0] || body?.slice(0, 120) || "";
-    return { id, title, type, date, href, snippet, matchedTerms };
+function snippet(body, pattern) {
+    const hit = pattern && body.match(pattern);
+    const start = hit ? Math.max(0, hit.index - 28) : 0;
+    const end = hit ? hit.index + hit[0].length + 92 : 120;
+    return (start ? "…" : "") + body.slice(start, end).trim() + (end < body.length ? "…" : "");
 }
 
 export function highlightPattern(query, matchedTerms = [], flags = "iu") {
